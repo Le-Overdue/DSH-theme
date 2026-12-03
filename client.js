@@ -1,7 +1,11 @@
 window.__ModuleLoader__.load({
   id: 'dsh-overdue-theme',
-  factory() {
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
     const PACKAGE_ID = 'dsh-overdue-theme';
+    const GLASS_STORE_KEY = PACKAGE_ID + ':glass';
+    const GLASS_MODES = ['soft', 'strong', 'off'];
 
     /**
      * Micro-interaction for icon glyphs inside controls: a small scale-up reads
@@ -27,31 +31,7 @@ button:focus-visible svg, a[href]:focus-visible svg, [role='button']:focus-visib
 }
 `;
 
-    /**
-     * Overdue palette applied as one theme token layer.
-     *
-     * Every row is [token, light, dark]. The theme service applies the matching
-     * column for the active color scheme, so the layer follows the
-     * Light/Dark/System appearance preference instead of adding a second theme
-     * picker.
-     *
-     * Neutral surfaces use the "去绿中性" family the user picked: every grey
-     * keeps R >= G > B (about -2/-6 from the max channel in dark, -4/-10 in
-     * light), so nothing reads green the way the original #20211f / #fbf7ed did
-     * (those had G as the highest channel). Lightness anchors:
-     *   light  base #f7f3ec  sidebar #f1ece3  card #fdfbf6  border #c6bca8
-     *   dark   base #302e2a  sidebar #2a2824  card #35332e  border 22% warm white
-     *
-     * Colour roles, kept split so no text ends up on a wash:
-     *   accent  #9a82c8 / #e69a63 – washes, borders, charts, indicators only.
-     *   text    #7a5fb0 / #e69a63 – any token that renders as text.
-     *   CTA     ink #242426 (light) and #e69a63 with dark ink label (dark).
-     * `--dsw-alias-button-info-fill` is both the send-button fill and a text
-     * colour in two pickers, so it sits one step deeper than the accent.
-     *
-     * Basis: Overdue tokens, with the requested lighter purple and orange
-     * (#8468bb → #8f74c4/#9a82c8, #d78345 → #e69a63).
-     */
+    // @@PALETTE@@
     const palette = [
       // ── Surfaces ───────────────────────────────────────────────────────────
       ['--dsw-alias-bg-base', '#f7f3ec', '#302e2a'],
@@ -236,31 +216,292 @@ button:focus-visible svg, a[href]:focus-visible svg, [role='button']:focus-visib
       ['--dsw-specific-sidebar-wash-top', 'rgb(154 130 200 / 9%)', 'rgb(230 154 99 / 7%)'],
       ['--dsw-specific-sidebar-wash-top-clear', 'rgb(154 130 200 / 0%)', 'rgb(230 154 99 / 0%)'],
     ];
-
-    const tokens = {};
+const tokens = {};
     for (const [name, light, dark] of palette) tokens[name] = { light, dark };
 
+    /**
+     * Liquid glass — an additive layer, never a palette.
+     *
+     * Design rules it follows, in the user's terms:
+     *  - the two Overdue palettes above keep every colour value untouched; this
+     *    layer only adds blur, rim light, and motion, and reads the active
+     *    scheme through the host's own --dsw-* tokens;
+     *  - nothing about the built-in themes is registered or replaced: the theme
+     *    registry is never written, only the user's own palette layer is;
+     *  - surfaces without a public hook (the shipped columns paint their own
+     *    backgrounds behind hashed module classes) are left exactly as shipped,
+     *    so a DSH upgrade cannot silently restyle the wrong element.
+     *
+     * The two user-facing versions:
+     *  - soft   : overlays get a 22px frost and a gentle pop; buttons compress.
+     *  - strong : 30px frost + saturated rim light + springier pop + the
+     *             bubble-from-click dialog reveal.
+     *  - off    : no effect at all.
+     */
+    const GLASS_CSS = `
+html[data-dsh-glass='soft'], html[data-dsh-glass='strong'] {
+  --lg-blur: 22px;
+  --lg-sat: 1.38;
+  --lg-pop: 240ms;
+  --lg-ease: cubic-bezier(.22,1.06,.36,1);
+}
+html[data-dsh-glass='strong'] {
+  --lg-blur: 30px;
+  --lg-sat: 1.55;
+  --lg-pop: 320ms;
+  --lg-ease: cubic-bezier(.16,1.12,.36,1);
+}
+
+/* 1. Frost the layer surfaces that are already translucent overlays. */
+html[data-dsh-glass='soft'] [role='dialog'],
+html[data-dsh-glass='soft'] [role='menu'],
+html[data-dsh-glass='soft'] [data-menu-material],
+html[data-dsh-glass='soft'] [data-portal] > [role='dialog'],
+html[data-dsh-glass='strong'] [role='dialog'],
+html[data-dsh-glass='strong'] [role='menu'],
+html[data-dsh-glass='strong'] [data-menu-material],
+html[data-dsh-glass='strong'] [data-portal] > [role='dialog'] {
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) contrast(1.03);
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) contrast(1.03);
+}
+
+/* 2. Rim light — derived from the palette's own border token, no new hue. */
+html[data-dsh-glass='strong'] [role='dialog'],
+html[data-dsh-glass='strong'] [data-menu-material] {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l2) 78%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--dsw-alias-label-primary-inverted) 10%, transparent),
+    0 26px 60px -32px rgb(0 0 0 / 42%);
+}
+
+/* 3. Liquid pop for menus and dialogs (retract is the component's own exit). */
+@keyframes dshLgPop {
+  from { opacity: .55; transform: scale(.955) translateY(-3px); filter: blur(5px); }
+  to   { opacity: 1;    transform: scale(1)    translateY(0);    filter: blur(0); }
+}
+html[data-dsh-glass='strong'] [role='dialog'] {
+  animation: dshLgPop var(--lg-pop) var(--lg-ease) both;
+  transform-origin: top left;
+}
+
+/* 4. Button press: compress and rebound. Transform only, so no colour moves. */
+html:is([data-dsh-glass='soft'], [data-dsh-glass='strong'])
+  button:not(:disabled):not([aria-disabled='true']) {
+  transition: transform 190ms cubic-bezier(.34,1.46,.64,1);
+}
+html:is([data-dsh-glass='soft'], [data-dsh-glass='strong'])
+  button:not(:disabled):not([aria-disabled='true']):active {
+  transform: scale(.972);
+}
+html[data-dsh-glass='strong']
+  button:not(:disabled):not([aria-disabled='true']):active {
+  transform: scale(.955);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-dsh-glass] [role='menu'],
+  html[data-dsh-glass] [role='dialog'],
+  html[data-dsh-glass] [data-menu-material] {
+    animation: none !important;
+  }
+  html[data-dsh-glass] button { transition: none !important; transform: none !important; }
+}
+`;
+
+    /* ---------- persisted version choice ---------- */
+    function readGlassMode() {
+      try {
+        const raw = window.localStorage.getItem(GLASS_STORE_KEY);
+        if (raw && GLASS_MODES.includes(raw)) return raw;
+      } catch (error) { /* storage may be unavailable on non-loopback pages */ }
+      return 'soft';
+    }
+
+    function writeGlassMode(mode) {
+      if (!GLASS_MODES.includes(mode)) return;
+      try { window.localStorage.setItem(GLASS_STORE_KEY, mode); } catch (error) { /* ignore */ }
+      document.documentElement.setAttribute('data-dsh-glass', mode);
+    }
+
+    /* ---------- dialog reveal from the click point ---------- */
+    const reducedMotion = () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function bubbleFromPoint(dialog, point) {
+      if (!dialog || !point || reducedMotion()) return;
+      if (document.documentElement.getAttribute('data-dsh-glass') !== 'strong') return;
+      const rect = dialog.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const ox = Math.min(Math.max(point.x - rect.left, 6), rect.width - 6);
+      const oy = Math.min(Math.max(point.y - rect.top, 6), rect.height - 6);
+      const far = Math.hypot(
+        Math.max(ox, rect.width - ox),
+        Math.max(oy, rect.height - oy)
+      ) * 1.06;
+      try {
+        const animation = dialog.animate(
+          [
+            { clipPath: 'circle(0px at ' + ox + 'px ' + oy + 'px)', opacity: 0.4 },
+            { clipPath: 'circle(' + far + 'px at ' + ox + 'px ' + oy + 'px)', opacity: 1 },
+          ],
+          { duration: 420, easing: 'cubic-bezier(.16,1.12,.36,1)' }
+        );
+        animation.finished.then(() => animation.cancel()).catch(() => {});
+      } catch (error) { /* animate is optional */ }
+    }
+
+    /* ---------- runtime tagging ---------- */
+    const OVERLAY_SELECTOR = "[role='dialog'], [role='menu'], [data-menu-material]";
+
+    function tagOverlays(root, pointer) {
+      const scope = root && root.querySelectorAll ? root : document;
+      const candidates = [];
+      if (scope.nodeType === 1 && scope.matches && scope.matches(OVERLAY_SELECTOR)) {
+        candidates.push(scope);
+      }
+      scope.querySelectorAll(OVERLAY_SELECTOR).forEach((el) => candidates.push(el));
+      candidates.forEach((el) => {
+        if (el.dataset.dshLgTagged === '1') return;
+        el.dataset.dshLgTagged = '1';
+        if (el.getAttribute('role') === 'dialog') bubbleFromPoint(el, pointer);
+      });
+    }
+
+    /**
+     * The config page the bundle gets from Plugin Manager
+     * (`plugins.bundle.config`, keyed by this package name).
+     */
+    function GlassSettings(props) {
+      const mode = React.useState(readGlassMode);
+      const current = mode[0];
+      const setCurrent = mode[1];
+      const choose = (next) => { writeGlassMode(next); setCurrent(next); };
+
+      const options = [
+        ['soft', '柔和', '玻璃模糊 22px，浮层轻微弹起，按钮轻压缩'],
+        ['strong', '明显', '玻璃模糊 30px、边缘光与更强弹起，弹窗从点击点展开'],
+        ['off', '关闭', '完全不加效果，只保留 Overdue 配色'],
+      ];
+
+      if (props && props.view === 'summary') {
+        const found = options.find((item) => item[0] === current);
+        return h('span', null, '液态玻璃：' + (found ? found[1] : current));
+      }
+
+      return h(
+        'div',
+        { style: { display: 'flex', flexDirection: 'column', gap: '10px', padding: '4px 0' } },
+        h(
+          'div',
+          { style: { fontSize: '12px', opacity: 0.72, lineHeight: 1.6 } },
+          '两个效果版本，只增加模糊与动效，不改动 Overdue 配色和 DSH 自带主题。选完立即生效，无需重启。'
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+          options.map((option) =>
+            h(
+              'button',
+              {
+                key: option[0],
+                type: 'button',
+                onClick: () => choose(option[0]),
+                style: {
+                  padding: '7px 12px',
+                  borderRadius: '9px',
+                  cursor: 'pointer',
+                  font: 'inherit',
+                  fontSize: '12px',
+                  border: '1px solid ' + (current === option[0]
+                    ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent)'
+                    : 'var(--dsw-alias-border-l1)'),
+                  background: current === option[0]
+                    ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)'
+                    : 'transparent',
+                  color: 'var(--dsw-alias-label-primary)',
+                },
+              },
+              option[1]
+            )
+          )
+        ),
+        h(
+          'div',
+          { style: { fontSize: '11.5px', opacity: 0.6, lineHeight: 1.6 } },
+          (options.find((item) => item[0] === current) || options[0])[2]
+        )
+      );
+    }
+
     return {
-      inject: ['theme'],
+      inject: ['theme', 'slots'],
       apply(ctx) {
-        // One token layer over the active theme: it follows the appearance
-        // preference, leaves the theme registry (and the appearance picker)
-        // untouched, and the dynamic-plugin facade pins the layer to this
-        // package id and hangs its disposer on this fiber, so unloading the
-        // bundle removes the layer (a page reload is the reliable path once the
-        // bundle is switched off).
+        // 1. The palette layer, unchanged: colour values stay exactly as the
+        //    user approved them. This is the only token write in this bundle.
         ctx.theme.overrideTokens('overdue-palette', tokens);
 
-        // Hover polish rides the same plugin lifetime as the palette: one owned
-        // <style> in head, removed when the bundle unloads.
+        // 2. Icon hover polish, unchanged.
         ctx.effect(() => {
           const tag = document.createElement('style');
           tag.dataset.plugin = PACKAGE_ID;
-          tag.dataset.pluginCss = `${PACKAGE_ID}/icon-hover`;
+          tag.dataset.pluginCss = PACKAGE_ID + '/icon-hover';
           tag.textContent = ICON_HOVER_CSS;
           document.head.appendChild(tag);
           return () => { tag.remove(); };
         }, 'overdue-theme: icon hover polish');
+
+        // 3. Liquid glass: markup-free, colour-free, and removable.
+        ctx.effect(() => {
+          const styleTag = document.createElement('style');
+          styleTag.dataset.plugin = PACKAGE_ID;
+          styleTag.dataset.pluginCss = PACKAGE_ID + '/liquid-glass';
+          styleTag.textContent = GLASS_CSS;
+          document.head.appendChild(styleTag);
+
+          let lastPointer = null;
+          const onPointerDown = (event) => {
+            lastPointer = { x: event.clientX, y: event.clientY };
+          };
+          document.addEventListener('pointerdown', onPointerDown, true);
+
+          document.documentElement.setAttribute('data-dsh-glass', readGlassMode());
+          try { tagOverlays(document, null); } catch (error) { /* tagging is optional */ }
+
+          let observer = null;
+          if (typeof MutationObserver === 'function') {
+            observer = new MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.addedNodes) {
+                  if (node && node.nodeType === 1) tagOverlays(node, lastPointer);
+                }
+              }
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+          }
+
+          return () => {
+            observer && observer.disconnect();
+            document.removeEventListener('pointerdown', onPointerDown, true);
+            document.documentElement.removeAttribute('data-dsh-glass');
+            document.querySelectorAll('[data-dsh-lg-tagged]').forEach((el) => {
+              delete el.dataset.dshLgTagged;
+            });
+            styleTag.remove();
+          };
+        }, 'overdue-theme: liquid glass');
+
+        // 4. The two-effect picker on this bundle's own Plugin Manager page.
+        //    Guarded: a slot-registration problem must never take the palette
+        //    (and therefore the whole UI) down with it.
+        try {
+          ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+            name: 'plugins.bundle.config',
+            key: PACKAGE_ID,
+          }, GlassSettings));
+        } catch (error) {
+          console.warn('[overdue-theme] glass settings page unavailable:', error);
+        }
       },
     };
   },
