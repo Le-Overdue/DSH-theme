@@ -366,6 +366,10 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
   outline: 2px dotted #4d8dff !important;
   outline-offset: -2px;
 }
+html[data-dsh-glass='calib'] .dsh-lg-surfacegrad {
+  outline: 2px dotted #b06bff !important;
+  outline-offset: -2px;
+}
 `;
 
     /* ---------- persisted version choice ---------- */
@@ -566,11 +570,12 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
           },
         },
         (GLASS_LABELS[current] || GLASS_LABELS.soft) + ' ' +
-          shell.shell + '/' + shell.panels + '/' + shell.surfaces
+          shell.shell + '/' + shell.panels + '/' + (shell.color + shell.grad)
+          + (shell.grad ? 'g' : '')
       );
     }
 
-    const SURFACE_AREA_RATIO = 0.22;
+    const SURFACE_AREA_RATIO = 0.08;
 
     /** Elements whose own fill we rewrote, with the inline style to restore. */
     const surfaceRecords = new Map();
@@ -586,9 +591,11 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
       const parts = match[1].split(',').map((part) => part.trim());
       if (parts.length < 3) return null;
       const hadAlpha = parts.length === 4 ? parseFloat(parts[3]) : 1;
-      if (!(hadAlpha > 0.85)) return null;
+      if (!(hadAlpha > 0.6)) return null;
       return 'rgba(' + parts[0] + ', ' + parts[1] + ', ' + parts[2] + ', ' + alpha + ')';
     }
+
+    const surfaceStats = { color: 0, gradient: 0 };
 
     /**
      * The columns are layout wrappers: the opaque fill a user actually sees is
@@ -604,6 +611,8 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
       const mode = document.documentElement.getAttribute('data-dsh-glass');
       clearSurfaceMarks();
       const active = mode === 'panel' || mode === 'calib';
+      surfaceStats.color = 0;
+      surfaceStats.gradient = 0;
       if (!active) { restoreSurfaces(); return 0; }
 
       const columns = document.querySelectorAll('.dsh-lg-panel');
@@ -612,16 +621,26 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
         const columnArea = columnRect.width * columnRect.height;
         if (columnArea < 10000) return;
         column.querySelectorAll('*').forEach((el) => {
+          if (el.classList.contains('dsh-lg-panel') || el.classList.contains('dsh-lg-shell')) return;
           const rect = el.getBoundingClientRect();
           if (rect.width * rect.height < columnArea * SURFACE_AREA_RATIO) return;
           const style = window.getComputedStyle(el);
-          if (style.backgroundImage !== 'none') return;
-          const translucent = rgbaWithAlpha(style.backgroundColor, 0.58);
-          if (!translucent) return;
-          if (el.classList.contains('dsh-lg-panel') || el.classList.contains('dsh-lg-shell')) return;
-          if (mode === 'calib') { el.classList.add('dsh-lg-surface'); return; }
+          const hasGradient = style.backgroundImage !== 'none';
+          const translucent = rgbaWithAlpha(style.backgroundColor, 0.55);
+          if (!hasGradient && !translucent) return;
+          if (mode === 'calib') {
+            if (hasGradient) { el.classList.add('dsh-lg-surfacegrad'); surfaceStats.gradient += 1; }
+            else { el.classList.add('dsh-lg-surface'); surfaceStats.color += 1; }
+            return;
+          }
           if (!surfaceRecords.has(el)) surfaceRecords.set(el, el.style.cssText);
-          el.style.setProperty('background-color', translucent, 'important');
+          if (hasGradient) {
+            el.style.setProperty('background-image', 'none', 'important');
+            el.style.setProperty('background-color',
+              'color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent)', 'important');
+          } else {
+            el.style.setProperty('background-color', translucent, 'important');
+          }
           el.style.setProperty('backdrop-filter', 'blur(26px) saturate(1.5)', 'important');
           el.style.setProperty('-webkit-backdrop-filter', 'blur(26px) saturate(1.5)', 'important');
         });
@@ -630,12 +649,22 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
       // preset so the frost behind actually reads.
       document.querySelectorAll("[role='dialog'], [aria-modal='true']").forEach((dialog) => {
         const style = window.getComputedStyle(dialog);
-        if (style.backgroundImage !== 'none') return;
+        const hasGradient = style.backgroundImage !== 'none';
         const translucent = rgbaWithAlpha(style.backgroundColor, 0.86);
-        if (!translucent) return;
-        if (mode === 'calib') { dialog.classList.add('dsh-lg-surface'); return; }
+        if (!hasGradient && !translucent) return;
+        if (mode === 'calib') {
+          if (hasGradient) { dialog.classList.add('dsh-lg-surfacegrad'); surfaceStats.gradient += 1; }
+          else { dialog.classList.add('dsh-lg-surface'); surfaceStats.color += 1; }
+          return;
+        }
         if (!surfaceRecords.has(dialog)) surfaceRecords.set(dialog, dialog.style.cssText);
-        dialog.style.setProperty('background-color', translucent, 'important');
+        if (hasGradient) {
+          dialog.style.setProperty('background-image', 'none', 'important');
+          dialog.style.setProperty('background-color',
+            'color-mix(in srgb, var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base)) 86%, transparent)', 'important');
+        } else {
+          dialog.style.setProperty('background-color', translucent, 'important');
+        }
         dialog.style.setProperty('backdrop-filter', 'blur(30px) saturate(1.5)', 'important');
         dialog.style.setProperty('-webkit-backdrop-filter', 'blur(30px) saturate(1.5)', 'important');
       });
@@ -648,6 +677,8 @@ html[data-dsh-glass='calib'] .dsh-lg-surface {
         panels: document.querySelectorAll('.dsh-lg-panel').length,
         wall: document.getElementById(SHELL_WALL_ID) ? 1 : 0,
         surfaces: surfaceRecords.size,
+        grad: surfaceStats.gradient,
+        color: surfaceStats.color,
       };
     }
 
