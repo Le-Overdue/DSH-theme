@@ -463,6 +463,51 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
      * The config page the bundle gets from Plugin Manager
      * (`plugins.bundle.config`, keyed by this package name).
      */
+    const GLASS_LABELS = {
+      soft: '玻璃·柔和',
+      strong: '玻璃·明显',
+      panel: '玻璃·全面',
+      off: '玻璃·关闭',
+    };
+
+    /**
+     * A one-click cycle in the sidebar foot: the most discoverable surface in the
+     * app, and it needs no page, no form, and no reload.
+     */
+    function GlassCycleButton() {
+      const mode = React.useState(readGlassMode);
+      const current = mode[0];
+      const setCurrent = mode[1];
+      const cycle = () => {
+        const order = ['soft', 'strong', 'panel', 'off'];
+        const next = order[(order.indexOf(current) + 1) % order.length];
+        writeGlassMode(next);
+        setCurrent(next);
+      };
+      return h(
+        'button',
+        {
+          type: 'button',
+          onClick: cycle,
+          title: '点击切换液态玻璃：柔和 → 明显 → 全面 → 关闭',
+          'aria-label': '切换液态玻璃效果',
+          style: {
+            padding: '5px 9px',
+            borderRadius: '9px',
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'transparent',
+            color: 'var(--dsw-alias-label-secondary)',
+            font: 'inherit',
+            fontSize: '11px',
+            lineHeight: 1.4,
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          },
+        },
+        GLASS_LABELS[current] || GLASS_LABELS.soft
+      );
+    }
+
     /** Live self-check so the page itself can prove what it found in this build. */
     function shellStatus() {
       return {
@@ -653,6 +698,19 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           }, GlassSettings));
         } catch (error) {
           console.warn('[overdue-theme] glass tab unavailable:', error);
+        }
+
+        // 6. A one-click cycle in the sidebar foot — the entry point that needs
+        //    nothing from the Plugins page to work.
+        try {
+          ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+            name: 'sidebar.footer.action',
+            id: 'overdue-glass',
+            order: 20,
+            label: () => '液态玻璃',
+          }, GlassCycleButton));
+        } catch (error) {
+          console.warn('[overdue-theme] glass footer action unavailable:', error);
         }
       },
     };
