@@ -240,14 +240,14 @@ const tokens = {};
      */
     const GLASS_CSS = `
 html[data-dsh-glass='soft'], html[data-dsh-glass='strong'] {
-  --lg-blur: 22px;
-  --lg-sat: 1.38;
+  --lg-blur: 26px;
+  --lg-sat: 1.5;
   --lg-pop: 240ms;
   --lg-ease: cubic-bezier(.22,1.06,.36,1);
 }
 html[data-dsh-glass='strong'] {
-  --lg-blur: 30px;
-  --lg-sat: 1.55;
+  --lg-blur: 42px;
+  --lg-sat: 1.75;
   --lg-pop: 320ms;
   --lg-ease: cubic-bezier(.16,1.12,.36,1);
 }
@@ -338,6 +338,11 @@ html[data-dsh-glass='panel'] .dsh-lg-shell {
   position: relative;
   z-index: 1;
 }
+/* Every ancestor between the frame and body paints an opaque fill too; without
+   this the ambient sheet hides behind them and the preset looks like a no-op. */
+html[data-dsh-glass='panel'] .dsh-lg-root {
+  background: transparent !important;
+}
 html[data-dsh-glass='panel'] .dsh-lg-panel {
   background-color: color-mix(in srgb, var(--dsw-alias-bg-base) 56%, transparent) !important;
   -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) contrast(1.02);
@@ -395,6 +400,14 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           }
         });
       });
+      // Opaque ancestors above the frame would hide the ambient sheet.
+      document.querySelectorAll('.dsh-lg-shell').forEach((frame) => {
+        let node = frame.parentElement;
+        while (node && node !== document.body) {
+          node.classList.add('dsh-lg-root');
+          node = node.parentElement;
+        }
+      });
     }
 
     function ensureWallpaper() {
@@ -406,9 +419,10 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
     }
 
     function clearShell() {
-      document.querySelectorAll('.dsh-lg-shell, .dsh-lg-panel').forEach((el) => {
+      document.querySelectorAll('.dsh-lg-shell, .dsh-lg-panel, .dsh-lg-root').forEach((el) => {
         el.classList.remove('dsh-lg-shell');
         el.classList.remove('dsh-lg-panel');
+        el.classList.remove('dsh-lg-root');
       });
       const wall = document.getElementById(SHELL_WALL_ID);
       if (wall) wall.remove();
@@ -478,6 +492,15 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
       const mode = React.useState(readGlassMode);
       const current = mode[0];
       const setCurrent = mode[1];
+      const status = React.useState(shellStatus);
+      const shell = status[0];
+      const setShell = status[1];
+      React.useEffect(() => {
+        const timer = window.setInterval(() => {
+          try { setShell(shellStatus()); } catch (error) { /* ignore */ }
+        }, 1200);
+        return () => window.clearInterval(timer);
+      }, []);
       const cycle = () => {
         const order = ['soft', 'strong', 'panel', 'off'];
         const next = order[(order.indexOf(current) + 1) % order.length];
@@ -504,7 +527,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
             whiteSpace: 'nowrap',
           },
         },
-        GLASS_LABELS[current] || GLASS_LABELS.soft
+        (GLASS_LABELS[current] || GLASS_LABELS.soft) + ' ' + shell.shell + '/' + shell.panels
       );
     }
 
@@ -598,9 +621,13 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
     return {
       inject: ['theme', 'slots'],
       apply(ctx) {
-        // 1. The palette layer, unchanged: colour values stay exactly as the
-        //    user approved them. This is the only token write in this bundle.
-        ctx.theme.overrideTokens('overdue-palette', tokens);
+        // 1. The palette layer. The disposer goes through ctx.effect so that
+        //    disabling the bundle really removes the layer and restores the
+        //    built-in palette. Without this the override outlives its plugin.
+        ctx.effect(
+          () => ctx.theme.overrideTokens('overdue-palette', tokens),
+          'overdue-theme: palette layer'
+        );
 
         // 2. Icon hover polish, unchanged.
         ctx.effect(() => {
