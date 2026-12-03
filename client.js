@@ -456,7 +456,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
 
     function bubbleFromPoint(dialog, point) {
       if (!dialog || !point || reducedMotion()) return;
-      if (document.documentElement.getAttribute('data-dsh-glass') !== 'strong') return;
+      if (document.documentElement.getAttribute('data-dsh-glass') === 'off') return;
       const rect = dialog.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const ox = Math.min(Math.max(point.x - rect.left, 6), rect.width - 6);
@@ -550,16 +550,81 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
             whiteSpace: 'nowrap',
           },
         },
-        (GLASS_LABELS[current] || GLASS_LABELS.soft) + ' ' + shell.shell + '/' + shell.panels
+        (GLASS_LABELS[current] || GLASS_LABELS.soft) + ' ' +
+          shell.shell + '/' + shell.panels + '/' + shell.surfaces
       );
     }
 
+    const SURFACE_AREA_RATIO = 0.22;
+
+    /** Elements whose own fill we rewrote, with the inline style to restore. */
+    const surfaceRecords = new Map();
+
+    function restoreSurfaces() {
+      surfaceRecords.forEach((cssText, el) => { el.style.cssText = cssText; });
+      surfaceRecords.clear();
+    }
+
+    function rgbaWithAlpha(color, alpha) {
+      const match = /rgba?\(([^)]+)\)/.exec(color);
+      if (!match) return null;
+      const parts = match[1].split(',').map((part) => part.trim());
+      if (parts.length < 3) return null;
+      const hadAlpha = parts.length === 4 ? parseFloat(parts[3]) : 1;
+      if (!(hadAlpha > 0.85)) return null;
+      return 'rgba(' + parts[0] + ', ' + parts[1] + ', ' + parts[2] + ', ' + alpha + ')';
+    }
+
+    /**
+     * The columns are layout wrappers: the opaque fill a user actually sees is
+     * painted one or more levels below them. In the panel preset, walk each
+     * column and translucify the large, fully opaque, gradient-free surfaces so
+     * the ambient sheet behind becomes visible.
+     */
+    function paintSurfaces() {
+      const mode = document.documentElement.getAttribute('data-dsh-glass');
+      if (mode !== 'panel') { restoreSurfaces(); return surfaceRecords.size; }
+
+      const columns = document.querySelectorAll('.dsh-lg-panel');
+      columns.forEach((column) => {
+        const columnRect = column.getBoundingClientRect();
+        const columnArea = columnRect.width * columnRect.height;
+        if (columnArea < 10000) return;
+        column.querySelectorAll('*').forEach((el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width * rect.height < columnArea * SURFACE_AREA_RATIO) return;
+          const style = window.getComputedStyle(el);
+          if (style.backgroundImage !== 'none') return;
+          const translucent = rgbaWithAlpha(style.backgroundColor, 0.58);
+          if (!translucent) return;
+          if (el.classList.contains('dsh-lg-panel') || el.classList.contains('dsh-lg-shell')) return;
+          if (!surfaceRecords.has(el)) surfaceRecords.set(el, el.style.cssText);
+          el.style.setProperty('background-color', translucent, 'important');
+          el.style.setProperty('backdrop-filter', 'blur(26px) saturate(1.5)', 'important');
+          el.style.setProperty('-webkit-backdrop-filter', 'blur(26px) saturate(1.5)', 'important');
+        });
+      });
+      // Dialogs and modals ship a near-opaque fill; translucify it in this
+      // preset so the frost behind actually reads.
+      document.querySelectorAll("[role='dialog'], [aria-modal='true']").forEach((dialog) => {
+        const style = window.getComputedStyle(dialog);
+        if (style.backgroundImage !== 'none') return;
+        const translucent = rgbaWithAlpha(style.backgroundColor, 0.86);
+        if (!translucent) return;
+        if (!surfaceRecords.has(dialog)) surfaceRecords.set(dialog, dialog.style.cssText);
+        dialog.style.setProperty('background-color', translucent, 'important');
+        dialog.style.setProperty('backdrop-filter', 'blur(30px) saturate(1.5)', 'important');
+        dialog.style.setProperty('-webkit-backdrop-filter', 'blur(30px) saturate(1.5)', 'important');
+      });
+      return surfaceRecords.size;
+    }
     /** Live self-check so the page itself can prove what it found in this build. */
     function shellStatus() {
       return {
         shell: document.querySelectorAll('.dsh-lg-shell').length,
         panels: document.querySelectorAll('.dsh-lg-panel').length,
         wall: document.getElementById(SHELL_WALL_ID) ? 1 : 0,
+        surfaces: surfaceRecords.size,
       };
     }
 
@@ -683,6 +748,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
 
           const onModeChange = () => {
             try { tagShell(); } catch (error) { /* ignore */ }
+            try { paintSurfaces(); } catch (error) { /* ignore */ }
           };
           document.addEventListener(GLASS_EVENT, onModeChange);
 
@@ -701,7 +767,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           let ticks = 0;
           const retagTimer = window.setInterval(() => {
             ticks += 1;
-            try { tagShell(); } catch (error) { /* ignore */ }
+            try { tagShell(); paintSurfaces(); } catch (error) { /* ignore */ }
             if (ticks >= 25) window.clearInterval(retagTimer);
           }, 400);
           if (typeof MutationObserver === 'function') {
@@ -729,6 +795,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
               delete el.dataset.dshLgTagged;
             });
             try { clearShell(); } catch (error) { /* ignore */ }
+            try { restoreSurfaces(); } catch (error) { /* ignore */ }
             styleTag.remove();
           };
         }, 'overdue-theme: liquid glass');
