@@ -352,6 +352,46 @@ html[data-dsh-glass='panel'] .dsh-lg-panel {
 html[data-dsh-glass='panel'] .dsh-lg-panel > * {
   background-color: transparent !important;
 }
+/* The card look: rounded shell + rim light + an edge refraction ring, the same
+   three pieces the demo template uses. */
+html[data-dsh-glass='panel'] .dsh-lg-panel {
+  position: relative;
+  isolation: isolate;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-border-l2) 72%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 16%, transparent),
+    0 26px 60px -34px rgb(0 0 0 / 55%);
+}
+html[data-dsh-glass='panel'] .dsh-lg-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: scale(1.06);
+  -webkit-backdrop-filter: blur(10px) saturate(1.7) contrast(1.05);
+  backdrop-filter: blur(10px) saturate(1.7) contrast(1.05);
+  -webkit-mask-image: radial-gradient(closest-side,
+      transparent 82%, rgba(0, 0, 0, .55) 95%, #000 100%);
+  mask-image: radial-gradient(closest-side,
+      transparent 82%, rgba(0, 0, 0, .55) 95%, #000 100%);
+  background:
+    conic-gradient(from 200deg at 50% 50%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary) 46%, transparent) 0%,
+      transparent 22%,
+      color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent) 46%,
+      transparent 68%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary) 46%, transparent) 86%),
+    linear-gradient(150deg,
+      color-mix(in srgb, #ffffff 18%, transparent) 0%,
+      transparent 28%, transparent 74%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent) 100%);
+  mix-blend-mode: overlay;
+  opacity: .85;
+}
 /* 6. "calib" — draws exactly what the plugin recognised, so a screenshot can
       prove the detection instead of guessing. No colour or blur changes. */
 html[data-dsh-glass='calib'] .dsh-lg-shell {
