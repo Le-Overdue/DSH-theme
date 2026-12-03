@@ -575,7 +575,8 @@ html[data-dsh-glass='calib'] .dsh-lg-surfacegrad {
       );
     }
 
-    const SURFACE_AREA_RATIO = 0.08;
+    const SURFACE_MIN_AREA = 1600;
+    const SURFACE_MAX_PER_COLUMN = 1200;
 
     /** Elements whose own fill we rewrote, with the inline style to restore. */
     const surfaceRecords = new Map();
@@ -610,24 +611,24 @@ html[data-dsh-glass='calib'] .dsh-lg-surfacegrad {
     function paintSurfaces() {
       const mode = document.documentElement.getAttribute('data-dsh-glass');
       clearSurfaceMarks();
-      const active = mode === 'panel' || mode === 'calib';
+      const active = mode === 'panel' || mode === 'calib' || mode === 'strong';
       surfaceStats.color = 0;
       surfaceStats.gradient = 0;
       if (!active) { restoreSurfaces(); return 0; }
 
-      const columns = document.querySelectorAll('.dsh-lg-panel');
+      const columns = mode === 'strong' ? [] : document.querySelectorAll('.dsh-lg-panel');
       columns.forEach((column) => {
-        const columnRect = column.getBoundingClientRect();
-        const columnArea = columnRect.width * columnRect.height;
-        if (columnArea < 10000) return;
+        let processed = 0;
         column.querySelectorAll('*').forEach((el) => {
+          if (processed >= SURFACE_MAX_PER_COLUMN) return;
           if (el.classList.contains('dsh-lg-panel') || el.classList.contains('dsh-lg-shell')) return;
           const rect = el.getBoundingClientRect();
-          if (rect.width * rect.height < columnArea * SURFACE_AREA_RATIO) return;
+          if (rect.width * rect.height < SURFACE_MIN_AREA) return;
           const style = window.getComputedStyle(el);
           const hasGradient = style.backgroundImage !== 'none';
-          const translucent = rgbaWithAlpha(style.backgroundColor, 0.55);
+          const translucent = rgbaWithAlpha(style.backgroundColor, 0.62);
           if (!hasGradient && !translucent) return;
+          processed += 1;
           if (mode === 'calib') {
             if (hasGradient) { el.classList.add('dsh-lg-surfacegrad'); surfaceStats.gradient += 1; }
             else { el.classList.add('dsh-lg-surface'); surfaceStats.color += 1; }
@@ -637,7 +638,7 @@ html[data-dsh-glass='calib'] .dsh-lg-surfacegrad {
           if (hasGradient) {
             el.style.setProperty('background-image', 'none', 'important');
             el.style.setProperty('background-color',
-              'color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent)', 'important');
+              'color-mix(in srgb, var(--dsw-alias-bg-base) 62%, transparent)', 'important');
           } else {
             el.style.setProperty('background-color', translucent, 'important');
           }
@@ -647,7 +648,7 @@ html[data-dsh-glass='calib'] .dsh-lg-surfacegrad {
       });
       // Dialogs and modals ship a near-opaque fill; translucify it in this
       // preset so the frost behind actually reads.
-      document.querySelectorAll("[role='dialog'], [aria-modal='true']").forEach((dialog) => {
+      document.querySelectorAll("[role='dialog'], [aria-modal='true'], [data-menu-material], [role='menu']").forEach((dialog) => {
         const style = window.getComputedStyle(dialog);
         const hasGradient = style.backgroundImage !== 'none';
         const translucent = rgbaWithAlpha(style.backgroundColor, 0.86);
