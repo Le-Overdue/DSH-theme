@@ -374,25 +374,45 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
     const SHELL_WALL_ID = 'dsh-lg-wall';
 
     /**
-     * The shell frame and its three columns live behind build-time CSS-module
-     * hashes. Read the hash out of the injected stylesheet instead of pinning a
-     * build, then tag by the stable semantic suffix (`_frame`, `_sidebarCol`,
-     * `_centerCol`, `_rightbarCol`).
+     * Shell detection WITHOUT build hashes.
+     *
+     * The layout renders a stable `data-shell-overlay` child inside the frame
+     * element (it is app code, not hashed CSS). Its parent is the frame, and the
+     * frame's remaining element children are the sidebar / center / rightbar
+     * columns. Hash-derived names are kept only as a fallback.
      */
     function tagShell() {
+      const taggedShells = new Set();
+
+      const overlay = document.querySelector('[data-shell-overlay]');
+      const frame = overlay && overlay.parentElement;
+      if (frame) {
+        frame.classList.add('dsh-lg-shell');
+        taggedShells.add(frame);
+        for (const child of frame.children) {
+          if (child === overlay) continue;
+          if (child.hasAttribute('data-shell-leading')) continue;
+          if (child.hasAttribute('data-shell-overlay')) continue;
+          if (child.offsetWidth < 60 || child.offsetHeight < 60) continue;
+          child.classList.add('dsh-lg-panel');
+        }
+      }
+
+      // Fallback: build-time module hashes (harmless when absent).
       const hashes = new Set();
       document.querySelectorAll('style[data-plugin-css]').forEach((tag) => {
         const id = tag.getAttribute('data-plugin-css') || '';
-        if (!/AppFrame\.module\.css/.test(id)) return;
-        const match = /\.([A-Za-z0-9]+)_frame\b/.exec(tag.textContent || '');
+        const match = /(?:^|\/)([A-Za-z0-9]+)_frame\b/.exec(tag.textContent || '');
+        if (id.indexOf('AppFrame') === -1) return;
         if (match) hashes.add(match[1]);
       });
-      if (!hashes.size) return;
-      const selector = [...hashes].map((hash) => '[class*="' + hash + '_"]').join(',');
-      document.querySelectorAll(selector).forEach((el) => {
-        const className = typeof el.className === 'string' ? el.className : '';
-        hashes.forEach((hash) => {
-          if (className.indexOf(hash + '_frame') !== -1) el.classList.add('dsh-lg-shell');
+      hashes.forEach((hash) => {
+        document.querySelectorAll('[class*="' + hash + '_"]').forEach((el) => {
+          const className = typeof el.className === 'string' ? el.className : '';
+          if (className.indexOf(hash + '_frame') !== -1) {
+            el.classList.add('dsh-lg-shell');
+            taggedShells.add(el);
+          }
           if (className.indexOf(hash + '_sidebarCol') !== -1 ||
               className.indexOf(hash + '_centerCol') !== -1 ||
               className.indexOf(hash + '_rightbarCol') !== -1) {
@@ -400,9 +420,10 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           }
         });
       });
+
       // Opaque ancestors above the frame would hide the ambient sheet.
-      document.querySelectorAll('.dsh-lg-shell').forEach((frame) => {
-        let node = frame.parentElement;
+      taggedShells.forEach((element) => {
+        let node = element.parentElement;
         while (node && node !== document.body) {
           node.classList.add('dsh-lg-root');
           node = node.parentElement;
@@ -457,7 +478,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
     }
 
     /* ---------- runtime tagging ---------- */
-    const OVERLAY_SELECTOR = "[role='dialog'], [role='menu'], [data-menu-material]";
+    const OVERLAY_SELECTOR = "[role='dialog'], [aria-modal='true'], [role='menu'], [role='listbox'], [data-menu-material]";
 
     function tagOverlays(root, pointer) {
       const scope = root && root.querySelectorAll ? root : document;
@@ -466,10 +487,12 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
         candidates.push(scope);
       }
       scope.querySelectorAll(OVERLAY_SELECTOR).forEach((el) => candidates.push(el));
-      candidates.forEach((el) => {
+        candidates.forEach((el) => {
         if (el.dataset.dshLgTagged === '1') return;
         el.dataset.dshLgTagged = '1';
-        if (el.getAttribute('role') === 'dialog') bubbleFromPoint(el, pointer);
+        if (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true') {
+          bubbleFromPoint(el, pointer);
+        }
       });
     }
 
@@ -673,6 +696,14 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           };
 
           let observer = null;
+          // The shell mounts after this plugin applies, so retag for the first
+          // few seconds instead of trusting a single early pass.
+          let ticks = 0;
+          const retagTimer = window.setInterval(() => {
+            ticks += 1;
+            try { tagShell(); } catch (error) { /* ignore */ }
+            if (ticks >= 25) window.clearInterval(retagTimer);
+          }, 400);
           if (typeof MutationObserver === 'function') {
             observer = new MutationObserver((records) => {
               for (const record of records) {
@@ -689,6 +720,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
 
           return () => {
             observer && observer.disconnect();
+            window.clearInterval(retagTimer);
             if (shellFrame) window.cancelAnimationFrame(shellFrame);
             document.removeEventListener(GLASS_EVENT, onModeChange);
             document.removeEventListener('pointerdown', onPointerDown, true);
