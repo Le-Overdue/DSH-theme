@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const PACKAGE_ID = 'dsh-overdue-theme';
     const GLASS_STORE_KEY = PACKAGE_ID + ':glass';
-    const GLASS_MODES = ['soft', 'strong', 'panel', 'off'];
+    const GLASS_MODES = ['soft', 'strong', 'panel', 'calib', 'off'];
 
     /**
      * Micro-interaction for icon glyphs inside controls: a small scale-up reads
@@ -352,6 +352,20 @@ html[data-dsh-glass='panel'] .dsh-lg-panel {
 html[data-dsh-glass='panel'] .dsh-lg-panel > * {
   background-color: transparent !important;
 }
+/* 6. "calib" — draws exactly what the plugin recognised, so a screenshot can
+      prove the detection instead of guessing. No colour or blur changes. */
+html[data-dsh-glass='calib'] .dsh-lg-shell {
+  outline: 3px dashed #ff5a5a !important;
+  outline-offset: -3px;
+}
+html[data-dsh-glass='calib'] .dsh-lg-panel {
+  outline: 2px dashed #43d17a !important;
+  outline-offset: -2px;
+}
+html[data-dsh-glass='calib'] .dsh-lg-surface {
+  outline: 2px dotted #4d8dff !important;
+  outline-offset: -2px;
+}
 `;
 
     /* ---------- persisted version choice ---------- */
@@ -504,6 +518,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
       soft: '玻璃·柔和',
       strong: '玻璃·明显',
       panel: '玻璃·全面',
+      calib: '玻璃·校准',
       off: '玻璃·关闭',
     };
 
@@ -525,7 +540,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
         return () => window.clearInterval(timer);
       }, []);
       const cycle = () => {
-        const order = ['soft', 'strong', 'panel', 'off'];
+        const order = ['soft', 'strong', 'panel', 'calib', 'off'];
         const next = order[(order.indexOf(current) + 1) % order.length];
         writeGlassMode(next);
         setCurrent(next);
@@ -581,9 +596,15 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
      * column and translucify the large, fully opaque, gradient-free surfaces so
      * the ambient sheet behind becomes visible.
      */
+    function clearSurfaceMarks() {
+      document.querySelectorAll('.dsh-lg-surface').forEach((el) => el.classList.remove('dsh-lg-surface'));
+    }
+
     function paintSurfaces() {
       const mode = document.documentElement.getAttribute('data-dsh-glass');
-      if (mode !== 'panel') { restoreSurfaces(); return surfaceRecords.size; }
+      clearSurfaceMarks();
+      const active = mode === 'panel' || mode === 'calib';
+      if (!active) { restoreSurfaces(); return 0; }
 
       const columns = document.querySelectorAll('.dsh-lg-panel');
       columns.forEach((column) => {
@@ -598,6 +619,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           const translucent = rgbaWithAlpha(style.backgroundColor, 0.58);
           if (!translucent) return;
           if (el.classList.contains('dsh-lg-panel') || el.classList.contains('dsh-lg-shell')) return;
+          if (mode === 'calib') { el.classList.add('dsh-lg-surface'); return; }
           if (!surfaceRecords.has(el)) surfaceRecords.set(el, el.style.cssText);
           el.style.setProperty('background-color', translucent, 'important');
           el.style.setProperty('backdrop-filter', 'blur(26px) saturate(1.5)', 'important');
@@ -611,6 +633,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
         if (style.backgroundImage !== 'none') return;
         const translucent = rgbaWithAlpha(style.backgroundColor, 0.86);
         if (!translucent) return;
+        if (mode === 'calib') { dialog.classList.add('dsh-lg-surface'); return; }
         if (!surfaceRecords.has(dialog)) surfaceRecords.set(dialog, dialog.style.cssText);
         dialog.style.setProperty('background-color', translucent, 'important');
         dialog.style.setProperty('backdrop-filter', 'blur(30px) saturate(1.5)', 'important');
@@ -648,6 +671,7 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
         ['soft', '柔和', '玻璃模糊 22px，浮层轻微弹起，按钮轻压缩'],
         ['strong', '明显', '玻璃模糊 30px、边缘光与更强弹起，弹窗从点击点展开'],
         ['panel', '全面', '连侧栏、中栏、右栏一起玻璃化：会调低面板底色不透明度（约 56%）并铺一层同色系环境光，对比度会下降一点，可随时切回'],
+        ['calib', '校准', '不改变观感，只用虚线框把插件识别到的外壳/栏/表层画出来，用来排查'],
         ['off', '关闭', '完全不加效果，只保留 Overdue 配色'],
       ];
 
