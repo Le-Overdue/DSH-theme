@@ -463,11 +463,30 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
      * The config page the bundle gets from Plugin Manager
      * (`plugins.bundle.config`, keyed by this package name).
      */
+    /** Live self-check so the page itself can prove what it found in this build. */
+    function shellStatus() {
+      return {
+        shell: document.querySelectorAll('.dsh-lg-shell').length,
+        panels: document.querySelectorAll('.dsh-lg-panel').length,
+        wall: document.getElementById(SHELL_WALL_ID) ? 1 : 0,
+      };
+    }
+
     function GlassSettings(props) {
       const mode = React.useState(readGlassMode);
       const current = mode[0];
       const setCurrent = mode[1];
+      const status = React.useState(shellStatus);
+      const shell = status[0];
+      const setShell = status[1];
       const choose = (next) => { writeGlassMode(next); setCurrent(next); };
+
+      React.useEffect(() => {
+        const timer = window.setInterval(() => {
+          try { setShell(shellStatus()); } catch (error) { /* ignore */ }
+        }, 1200);
+        return () => window.clearInterval(timer);
+      }, []);
 
       const options = [
         ['soft', '柔和', '玻璃模糊 22px，浮层轻微弹起，按钮轻压缩'],
@@ -522,6 +541,11 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           'div',
           { style: { fontSize: '11.5px', opacity: 0.6, lineHeight: 1.6 } },
           (options.find((item) => item[0] === current) || options[0])[2]
+        ),
+        h(
+          'div',
+          { style: { fontSize: '11px', opacity: 0.45, fontVariantNumeric: 'tabular-nums' } },
+          '自检：外壳 ' + shell.shell + ' · 面板 ' + shell.panels + ' · 环境层 ' + shell.wall
         )
       );
     }
@@ -615,6 +639,20 @@ html[data-dsh-glass='panel'] .dsh-lg-panel > * {
           }, GlassSettings));
         } catch (error) {
           console.warn('[overdue-theme] glass settings page unavailable:', error);
+        }
+
+        // 5. The same picker as a tab on the Plugins page. This slot always
+        //    renders, so the choice exists even when a bundle page has no
+        //    Host-config form for the config cell above.
+        try {
+          ctx.slots.inject('plugins.tab', () => ctx.slots.register({
+            name: 'plugins.tab',
+            id: 'overdue-theme',
+            order: 40,
+            label: () => '液态玻璃',
+          }, GlassSettings));
+        } catch (error) {
+          console.warn('[overdue-theme] glass tab unavailable:', error);
         }
       },
     };
