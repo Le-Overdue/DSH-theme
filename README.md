@@ -31,22 +31,6 @@ Installed bundles load after a reload of the Web UI. Turn it off in `Settings â†
 
 Tokens that later dsh releases add are not overridden and keep the built-in palette.
 
-## Liquid glass layer (optional)
-
-The bundle's own page in `Settings â†’ Plugins` offers three presets for an additive glass layer:
-
-| Preset | What it adds |
-|---|---|
-| Soft | 22 px frost on overlays (dialogs, menus, menu surfaces) and a gentle pop |
-| Strong | 30 px frost, palette-derived rim light, springier pop, and dialogs that reveal from the click point as a circle |
-| Panel | The shell itself: frame and all three columns get a 26 px frost over a palette-derived ambient sheet; panel fills drop to about 56% opacity, so contrast drops slightly by design |
-| Off | No effect at all; only the palette remains |
-
-The layer only adds `backdrop-filter`, rim light and motion. It changes **no colour value** in the palette, registers no theme, and leaves the built-in light/dark themes untouched. Buttons compress on press (transform only). Everything honours `prefers-reduced-motion`.
-
-The shell frame and its columns ship behind build-time CSS-module hashes. The Panel preset reads the current hash out of the injected AppFrame stylesheet at runtime and matches the stable semantic suffixes (`_frame`, `_sidebarCol`, `_centerCol`, `_rightbarCol`), so an upgrade re-resolves names instead of pinning a build; if the hash cannot be found the preset silently does nothing rather than restyling the wrong element.
-
-
 ## What it does not do
 
 - No network access, no telemetry.
