@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const PACKAGE_ID = 'dsh-overdue-theme';
     const GLASS_STORE_KEY = PACKAGE_ID + ':glass';
-    const GLASS_MODES = ['soft', 'strong', 'off'];
+    const GLASS_MODES = ['soft', 'strong', 'panel', 'off'];
 
     /**
      * Micro-interaction for icon glyphs inside controls: a small scale-up reads
@@ -306,6 +306,47 @@ html[data-dsh-glass='strong']
   }
   html[data-dsh-glass] button { transition: none !important; transform: none !important; }
 }
+
+/* 5. "panel" — the whole shell becomes glass.
+      This is the only preset that touches surface opacity: the shipped shell
+      frame and column wrappers are re-tinted from their own tokens with an
+      alpha, so hue stays the palette's. Text contrast drops slightly by
+      definition; it is opt-in and reversible. */
+#dsh-lg-wall {
+  position: fixed;
+  inset: -6%;
+  z-index: 0;
+  display: none;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 40% at 14% 10%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent) 0%, transparent 72%),
+    radial-gradient(38% 36% at 88% 16%,
+      color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent) 0%, transparent 74%),
+    radial-gradient(50% 46% at 62% 96%,
+      color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent) 0%, transparent 76%),
+    linear-gradient(160deg,
+      var(--dsw-alias-bg-base) 0%,
+      color-mix(in srgb, var(--dsw-specific-sidebar-fill) 76%, var(--dsw-alias-bg-base)) 52%,
+      var(--dsw-alias-bg-base) 100%);
+  filter: saturate(1.12);
+}
+html[data-dsh-glass='panel'] { --lg-blur: 26px; --lg-sat: 1.46; }
+html[data-dsh-glass='panel'] #dsh-lg-wall { display: block; }
+html[data-dsh-glass='panel'] .dsh-lg-shell {
+  background: transparent !important;
+  position: relative;
+  z-index: 1;
+}
+html[data-dsh-glass='panel'] .dsh-lg-panel {
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base) 56%, transparent) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) contrast(1.02);
+  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat)) contrast(1.02);
+}
+/* Column wrappers only lay out; their own opaque fill would hide the sheet. */
+html[data-dsh-glass='panel'] .dsh-lg-panel > * {
+  background-color: transparent !important;
+}
 `;
 
     /* ---------- persisted version choice ---------- */
@@ -321,6 +362,56 @@ html[data-dsh-glass='strong']
       if (!GLASS_MODES.includes(mode)) return;
       try { window.localStorage.setItem(GLASS_STORE_KEY, mode); } catch (error) { /* ignore */ }
       document.documentElement.setAttribute('data-dsh-glass', mode);
+      document.dispatchEvent(new CustomEvent(GLASS_EVENT, { detail: mode }));
+    }
+
+    const GLASS_EVENT = 'dsh-overdue-theme:glass';
+    const SHELL_WALL_ID = 'dsh-lg-wall';
+
+    /**
+     * The shell frame and its three columns live behind build-time CSS-module
+     * hashes. Read the hash out of the injected stylesheet instead of pinning a
+     * build, then tag by the stable semantic suffix (`_frame`, `_sidebarCol`,
+     * `_centerCol`, `_rightbarCol`).
+     */
+    function tagShell() {
+      const hashes = new Set();
+      document.querySelectorAll('style[data-plugin-css]').forEach((tag) => {
+        const id = tag.getAttribute('data-plugin-css') || '';
+        if (!/AppFrame\.module\.css/.test(id)) return;
+        const match = /\.([A-Za-z0-9]+)_frame\b/.exec(tag.textContent || '');
+        if (match) hashes.add(match[1]);
+      });
+      if (!hashes.size) return;
+      const selector = [...hashes].map((hash) => '[class*="' + hash + '_"]').join(',');
+      document.querySelectorAll(selector).forEach((el) => {
+        const className = typeof el.className === 'string' ? el.className : '';
+        hashes.forEach((hash) => {
+          if (className.indexOf(hash + '_frame') !== -1) el.classList.add('dsh-lg-shell');
+          if (className.indexOf(hash + '_sidebarCol') !== -1 ||
+              className.indexOf(hash + '_centerCol') !== -1 ||
+              className.indexOf(hash + '_rightbarCol') !== -1) {
+            el.classList.add('dsh-lg-panel');
+          }
+        });
+      });
+    }
+
+    function ensureWallpaper() {
+      if (document.getElementById(SHELL_WALL_ID)) return;
+      const wall = document.createElement('div');
+      wall.id = SHELL_WALL_ID;
+      wall.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(wall, document.body.firstChild);
+    }
+
+    function clearShell() {
+      document.querySelectorAll('.dsh-lg-shell, .dsh-lg-panel').forEach((el) => {
+        el.classList.remove('dsh-lg-shell');
+        el.classList.remove('dsh-lg-panel');
+      });
+      const wall = document.getElementById(SHELL_WALL_ID);
+      if (wall) wall.remove();
     }
 
     /* ---------- dialog reveal from the click point ---------- */
@@ -381,6 +472,7 @@ html[data-dsh-glass='strong']
       const options = [
         ['soft', '柔和', '玻璃模糊 22px，浮层轻微弹起，按钮轻压缩'],
         ['strong', '明显', '玻璃模糊 30px、边缘光与更强弹起，弹窗从点击点展开'],
+        ['panel', '全面', '连侧栏、中栏、右栏一起玻璃化：会调低面板底色不透明度（约 56%）并铺一层同色系环境光，对比度会下降一点，可随时切回'],
         ['off', '关闭', '完全不加效果，只保留 Overdue 配色'],
       ];
 
@@ -466,7 +558,23 @@ html[data-dsh-glass='strong']
           document.addEventListener('pointerdown', onPointerDown, true);
 
           document.documentElement.setAttribute('data-dsh-glass', readGlassMode());
+          ensureWallpaper();
+          try { tagShell(); } catch (error) { /* shell tagging is optional */ }
           try { tagOverlays(document, null); } catch (error) { /* tagging is optional */ }
+
+          const onModeChange = () => {
+            try { tagShell(); } catch (error) { /* ignore */ }
+          };
+          document.addEventListener(GLASS_EVENT, onModeChange);
+
+          let shellFrame = 0;
+          const scheduleShellTag = () => {
+            if (shellFrame) return;
+            shellFrame = window.requestAnimationFrame(() => {
+              shellFrame = 0;
+              onModeChange();
+            });
+          };
 
           let observer = null;
           if (typeof MutationObserver === 'function') {
@@ -476,17 +584,23 @@ html[data-dsh-glass='strong']
                   if (node && node.nodeType === 1) tagOverlays(node, lastPointer);
                 }
               }
+              if (document.documentElement.getAttribute('data-dsh-glass') === 'panel') {
+                scheduleShellTag();
+              }
             });
             observer.observe(document.body, { childList: true, subtree: true });
           }
 
           return () => {
             observer && observer.disconnect();
+            if (shellFrame) window.cancelAnimationFrame(shellFrame);
+            document.removeEventListener(GLASS_EVENT, onModeChange);
             document.removeEventListener('pointerdown', onPointerDown, true);
             document.documentElement.removeAttribute('data-dsh-glass');
             document.querySelectorAll('[data-dsh-lg-tagged]').forEach((el) => {
               delete el.dataset.dshLgTagged;
             });
+            try { clearShell(); } catch (error) { /* ignore */ }
             styleTag.remove();
           };
         }, 'overdue-theme: liquid glass');

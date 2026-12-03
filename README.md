@@ -39,11 +39,12 @@ The bundle's own page in `Settings → Plugins` offers three presets for an addi
 |---|---|
 | Soft | 22 px frost on overlays (dialogs, menus, menu surfaces) and a gentle pop |
 | Strong | 30 px frost, palette-derived rim light, springier pop, and dialogs that reveal from the click point as a circle |
+| Panel | The shell itself: frame and all three columns get a 26 px frost over a palette-derived ambient sheet; panel fills drop to about 56% opacity, so contrast drops slightly by design |
 | Off | No effect at all; only the palette remains |
 
 The layer only adds `backdrop-filter`, rim light and motion. It changes **no colour value** in the palette, registers no theme, and leaves the built-in light/dark themes untouched. Buttons compress on press (transform only). Everything honours `prefers-reduced-motion`.
 
-Panels whose surfaces ship behind build-time hashed class names are deliberately left exactly as shipped, so a dsh upgrade cannot restyle the wrong element.
+The shell frame and its columns ship behind build-time CSS-module hashes. The Panel preset reads the current hash out of the injected AppFrame stylesheet at runtime and matches the stable semantic suffixes (`_frame`, `_sidebarCol`, `_centerCol`, `_rightbarCol`), so an upgrade re-resolves names instead of pinning a build; if the hash cannot be found the preset silently does nothing rather than restyling the wrong element.
 
 
 ## What it does not do
